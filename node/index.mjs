@@ -126,30 +126,30 @@ class Escrows {
     this.c = client
   }
   create(input, opts) { return this.c.data('POST', '/escrows', { body: input, ...opts }) }
-  get(id) { return this.c.data('GET', `/escrows/${id}`) }
+  get(id) { return this.c.data('GET', `/escrows/${encodeURIComponent(id)}`) }
   list(query) { return this.c.request('GET', '/escrows', { query }) }
-  events(id, query) { return this.c.data('GET', `/escrows/${id}/events`, { query }) }
-  fund(id, opts) { return this.c.data('POST', `/escrows/${id}/fund`, opts) }
-  fundingLink(id, opts) { return this.c.data('POST', `/escrows/${id}/funding-link`, opts) }
+  events(id, query) { return this.c.data('GET', `/escrows/${encodeURIComponent(id)}/events`, { query }) }
+  fund(id, opts) { return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/fund`, opts) }
+  fundingLink(id, opts) { return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/funding-link`, opts) }
   release(id, { amountCents, milestoneId, confirmationId, remarks, idempotencyKey } = {}) {
-    return this.c.data('POST', `/escrows/${id}/release`, { body: compact({ amount_cents: amountCents, milestone_id: milestoneId, confirmation_id: confirmationId, remarks }), idempotencyKey })
+    return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/release`, { body: compact({ amount_cents: amountCents, milestone_id: milestoneId, confirmation_id: confirmationId, remarks }), idempotencyKey })
   }
   refund(id, { amountCents, milestoneId, confirmationId, remarks, idempotencyKey } = {}) {
-    return this.c.data('POST', `/escrows/${id}/refund`, { body: compact({ amount_cents: amountCents, milestone_id: milestoneId, confirmation_id: confirmationId, remarks }), idempotencyKey })
+    return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/refund`, { body: compact({ amount_cents: amountCents, milestone_id: milestoneId, confirmation_id: confirmationId, remarks }), idempotencyKey })
   }
-  cancel(id, opts) { return this.c.data('POST', `/escrows/${id}/cancel`, opts) }
+  cancel(id, opts) { return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/cancel`, opts) }
   requestConfirmation(id, { purpose, amountCents, milestoneId }) {
-    return this.c.data('POST', `/escrows/${id}/confirmations`, { body: compact({ purpose, amount_cents: amountCents, milestone_id: milestoneId }) })
+    return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/confirmations`, { body: compact({ purpose, amount_cents: amountCents, milestone_id: milestoneId }) })
   }
   verifyConfirmation(id, { purpose, code, amountCents, milestoneId, remarks, idempotencyKey }) {
-    return this.c.data('POST', `/escrows/${id}/confirmations/verify`, { body: compact({ purpose, code, amount_cents: amountCents, milestone_id: milestoneId, remarks }), idempotencyKey })
+    return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/confirmations/verify`, { body: compact({ purpose, code, amount_cents: amountCents, milestone_id: milestoneId, remarks }), idempotencyKey })
   }
   createProof(id, { filename, contentType, sizeBytes, sha256, description, milestoneId }, opts) {
-    return this.c.data('POST', `/escrows/${id}/proofs`, { body: compact({ filename, content_type: contentType, size_bytes: sizeBytes, sha256, description, milestone_id: milestoneId }), ...opts })
+    return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/proofs`, { body: compact({ filename, content_type: contentType, size_bytes: sizeBytes, sha256, description, milestone_id: milestoneId }), ...opts })
   }
-  finalizeProof(id, proofId, opts) { return this.c.data('POST', `/escrows/${id}/proofs/${proofId}/finalize`, opts) }
-  listProofs(id) { return this.c.data('GET', `/escrows/${id}/proofs`) }
-  proofDownload(id, proofId) { return this.c.data('GET', `/escrows/${id}/proofs/${proofId}/download`) }
+  finalizeProof(id, proofId, opts) { return this.c.data('POST', `/escrows/${encodeURIComponent(id)}/proofs/${encodeURIComponent(proofId)}/finalize`, opts) }
+  listProofs(id) { return this.c.data('GET', `/escrows/${encodeURIComponent(id)}/proofs`) }
+  proofDownload(id, proofId) { return this.c.data('GET', `/escrows/${encodeURIComponent(id)}/proofs/${encodeURIComponent(proofId)}/download`) }
   async uploadProof(id, { bytes, filename, contentType, description, milestoneId }) {
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     const created = await this.createProof(id, { filename, contentType, sizeBytes: bytes.length, sha256, description, milestoneId })
@@ -159,12 +159,12 @@ class Escrows {
     return this.finalizeProof(id, created.proof.id)
   }
   disputes = {
-    list: (id) => this.c.data('GET', `/escrows/${id}/disputes`),
-    get: (id, disputeId) => this.c.data('GET', `/escrows/${id}/disputes/${disputeId}`),
-    open: (id, reason, opts) => this.c.data('POST', `/escrows/${id}/disputes`, { body: { reason }, ...opts }),
-    message: (id, disputeId, body, opts) => this.c.data('POST', `/escrows/${id}/disputes/${disputeId}/messages`, { body: { body }, ...opts }),
-    appeal: (id, disputeId, reason, opts) => this.c.data('POST', `/escrows/${id}/disputes/${disputeId}/appeal`, { body: { reason }, ...opts }),
-    concede: (id, disputeId, opts) => this.c.data('POST', `/escrows/${id}/disputes/${disputeId}/concede`, opts),
+    list: (id) => this.c.data('GET', `/escrows/${encodeURIComponent(id)}/disputes`),
+    get: (id, disputeId) => this.c.data('GET', `/escrows/${encodeURIComponent(id)}/disputes/${encodeURIComponent(disputeId)}`),
+    open: (id, reason, opts) => this.c.data('POST', `/escrows/${encodeURIComponent(id)}/disputes`, { body: { reason }, ...opts }),
+    message: (id, disputeId, body, opts) => this.c.data('POST', `/escrows/${encodeURIComponent(id)}/disputes/${encodeURIComponent(disputeId)}/messages`, { body: { body }, ...opts }),
+    appeal: (id, disputeId, reason, opts) => this.c.data('POST', `/escrows/${encodeURIComponent(id)}/disputes/${encodeURIComponent(disputeId)}/appeal`, { body: { reason }, ...opts }),
+    concede: (id, disputeId, opts) => this.c.data('POST', `/escrows/${encodeURIComponent(id)}/disputes/${encodeURIComponent(disputeId)}/concede`, opts),
   }
 }
 
