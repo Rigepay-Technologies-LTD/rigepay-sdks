@@ -156,29 +156,29 @@ class Escrows:
         return self.c.data("POST", "/escrows", body=input, idempotency_key=idempotency_key)
 
     def get(self, escrow_id: str):
-        return self.c.data("GET", f"/escrows/{escrow_id}")
+        return self.c.data("GET", f"/escrows/{_path(escrow_id)}")
 
     def fund(self, escrow_id: str, idempotency_key: Optional[str] = None):
-        return self.c.data("POST", f"/escrows/{escrow_id}/fund", idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/fund", idempotency_key=idempotency_key)
 
     def release(self, escrow_id: str, amount_cents: Optional[int] = None, milestone_id: Optional[str] = None,
                 confirmation_id: Optional[str] = None, remarks: Optional[str] = None, idempotency_key: Optional[str] = None):
         body = _compact({"amount_cents": amount_cents, "milestone_id": milestone_id, "confirmation_id": confirmation_id, "remarks": remarks})
-        return self.c.data("POST", f"/escrows/{escrow_id}/release", body=body, idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/release", body=body, idempotency_key=idempotency_key)
 
     def refund(self, escrow_id: str, amount_cents: Optional[int] = None, milestone_id: Optional[str] = None,
                confirmation_id: Optional[str] = None, remarks: Optional[str] = None, idempotency_key: Optional[str] = None):
         body = _compact({"amount_cents": amount_cents, "milestone_id": milestone_id, "confirmation_id": confirmation_id, "remarks": remarks})
-        return self.c.data("POST", f"/escrows/{escrow_id}/refund", body=body, idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/refund", body=body, idempotency_key=idempotency_key)
 
     def cancel(self, escrow_id: str, idempotency_key: Optional[str] = None):
-        return self.c.data("POST", f"/escrows/{escrow_id}/cancel", idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/cancel", idempotency_key=idempotency_key)
 
     def open_dispute(self, escrow_id: str, reason: str, idempotency_key: Optional[str] = None):
-        return self.c.data("POST", f"/escrows/{escrow_id}/disputes", body={"reason": reason}, idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/disputes", body={"reason": reason}, idempotency_key=idempotency_key)
 
     def concede(self, escrow_id: str, dispute_id: str, idempotency_key: Optional[str] = None):
-        return self.c.data("POST", f"/escrows/{escrow_id}/disputes/{dispute_id}/concede", idempotency_key=idempotency_key)
+        return self.c.data("POST", f"/escrows/{_path(escrow_id)}/disputes/{_path(dispute_id)}/concede", idempotency_key=idempotency_key)
 
 
 def _path(segment: str) -> str:

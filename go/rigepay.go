@@ -292,13 +292,13 @@ func (s *EscrowsService) Create(ctx context.Context, input map[string]any, idemp
 
 func (s *EscrowsService) Get(ctx context.Context, id string) (Escrow, error) {
 	var out Escrow
-	_, err := s.c.Do(ctx, http.MethodGet, "/escrows/"+id, Request{}, &out)
+	_, err := s.c.Do(ctx, http.MethodGet, "/escrows/"+url.PathEscape(id), Request{}, &out)
 	return out, err
 }
 
 func (s *EscrowsService) Fund(ctx context.Context, id, idempotencyKey string) (Escrow, error) {
 	var out Escrow
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/fund", Request{IdempotencyKey: idempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/fund", Request{IdempotencyKey: idempotencyKey}, &out)
 	return out, err
 }
 
@@ -329,31 +329,31 @@ func (o SettleOptions) body() map[string]any {
 
 func (s *EscrowsService) Release(ctx context.Context, id string, o SettleOptions) (Escrow, error) {
 	var out Escrow
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/release", Request{Body: o.body(), IdempotencyKey: o.IdempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/release", Request{Body: o.body(), IdempotencyKey: o.IdempotencyKey}, &out)
 	return out, err
 }
 
 func (s *EscrowsService) Refund(ctx context.Context, id string, o SettleOptions) (Escrow, error) {
 	var out Escrow
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/refund", Request{Body: o.body(), IdempotencyKey: o.IdempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/refund", Request{Body: o.body(), IdempotencyKey: o.IdempotencyKey}, &out)
 	return out, err
 }
 
 func (s *EscrowsService) Cancel(ctx context.Context, id, idempotencyKey string) (Escrow, error) {
 	var out Escrow
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/cancel", Request{IdempotencyKey: idempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/cancel", Request{IdempotencyKey: idempotencyKey}, &out)
 	return out, err
 }
 
 func (s *EscrowsService) OpenDispute(ctx context.Context, id, reason, idempotencyKey string) (map[string]any, error) {
 	var out map[string]any
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/disputes", Request{Body: map[string]any{"reason": reason}, IdempotencyKey: idempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/disputes", Request{Body: map[string]any{"reason": reason}, IdempotencyKey: idempotencyKey}, &out)
 	return out, err
 }
 
 func (s *EscrowsService) Concede(ctx context.Context, id, disputeID, idempotencyKey string) (map[string]any, error) {
 	var out map[string]any
-	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+id+"/disputes/"+disputeID+"/concede", Request{IdempotencyKey: idempotencyKey}, &out)
+	_, err := s.c.Do(ctx, http.MethodPost, "/escrows/"+url.PathEscape(id)+"/disputes/"+url.PathEscape(disputeID)+"/concede", Request{IdempotencyKey: idempotencyKey}, &out)
 	return out, err
 }
 

@@ -227,39 +227,39 @@ class Escrows
 
     public function get(string $id): mixed
     {
-        return $this->c->data('GET', "/escrows/$id");
+        return $this->c->data('GET', '/escrows/' . rawurlencode($id));
     }
 
     public function fund(string $id, ?string $idempotencyKey = null): mixed
     {
-        return $this->c->data('POST', "/escrows/$id/fund", null, [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/fund', null, [], $idempotencyKey);
     }
 
     public function release(string $id, ?int $amountCents = null, ?string $milestoneId = null, ?string $confirmationId = null, ?string $remarks = null, ?string $idempotencyKey = null): mixed
     {
         $body = self::compact(['amount_cents' => $amountCents, 'milestone_id' => $milestoneId, 'confirmation_id' => $confirmationId, 'remarks' => $remarks]);
-        return $this->c->data('POST', "/escrows/$id/release", $body ?: new \stdClass(), [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/release', $body ?: new \stdClass(), [], $idempotencyKey);
     }
 
     public function refund(string $id, ?int $amountCents = null, ?string $milestoneId = null, ?string $confirmationId = null, ?string $remarks = null, ?string $idempotencyKey = null): mixed
     {
         $body = self::compact(['amount_cents' => $amountCents, 'milestone_id' => $milestoneId, 'confirmation_id' => $confirmationId, 'remarks' => $remarks]);
-        return $this->c->data('POST', "/escrows/$id/refund", $body ?: new \stdClass(), [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/refund', $body ?: new \stdClass(), [], $idempotencyKey);
     }
 
     public function cancel(string $id, ?string $idempotencyKey = null): mixed
     {
-        return $this->c->data('POST', "/escrows/$id/cancel", null, [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/cancel', null, [], $idempotencyKey);
     }
 
     public function openDispute(string $id, string $reason, ?string $idempotencyKey = null): mixed
     {
-        return $this->c->data('POST', "/escrows/$id/disputes", ['reason' => $reason], [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/disputes', ['reason' => $reason], [], $idempotencyKey);
     }
 
     public function concede(string $id, string $disputeId, ?string $idempotencyKey = null): mixed
     {
-        return $this->c->data('POST', "/escrows/$id/disputes/$disputeId/concede", null, [], $idempotencyKey);
+        return $this->c->data('POST', '/escrows/' . rawurlencode($id) . '/disputes/' . rawurlencode($disputeId) . '/concede', null, [], $idempotencyKey);
     }
 }
 
