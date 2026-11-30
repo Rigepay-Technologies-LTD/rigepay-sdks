@@ -43,3 +43,12 @@ test('ordinary ids are unchanged', async () => {
   assert.equal(calls[0].url.pathname, '/api/v1/escrows/esc_123')
   assert.equal(calls[1].url.pathname, '/api/v1/escrows/esc_123/disputes/dsp_9')
 })
+
+test('empty and dot-only ids are refused instead of being normalised into another route', () => {
+  const { calls, client } = recorder()
+  for (const bad of ['', '.', '..']) {
+    assert.throws(() => client.escrows.get(bad), TypeError, `get(${JSON.stringify(bad)})`)
+    assert.throws(() => client.escrows.disputes.get('esc_1', bad), TypeError, `dispute id ${JSON.stringify(bad)}`)
+  }
+  assert.equal(calls.length, 0, 'no request may be sent for a refused id')
+})
