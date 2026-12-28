@@ -7,6 +7,7 @@ export interface RigePayErrorInit {
   message?: string
   requestId?: string
   body?: unknown
+  bodyUnreadable?: boolean
 }
 
 export class RigePayError extends Error {
@@ -16,6 +17,8 @@ export class RigePayError extends Error {
   code?: string
   requestId?: string
   body?: unknown
+  /** True when a 502 body was truncated or not JSON: the payment outcome is unknown. */
+  bodyUnreadable: boolean
   readonly isPaymentStatusUnconfirmed: boolean
 }
 

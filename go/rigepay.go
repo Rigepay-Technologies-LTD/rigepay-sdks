@@ -132,6 +132,8 @@ type Error struct {
 	Code    string
 	Message string
 	Body    json.RawMessage
+	// BodyUnreadable is set when a 502 body was truncated or not JSON; the payment outcome is unknown.
+	BodyUnreadable bool
 }
 
 // CodePaymentStatusUnconfirmed is the error code of a response whose provider outcome is unknown.
@@ -239,7 +241,7 @@ func (c *Client) Do(ctx context.Context, method, path string, req Request, out a
 			}
 			continue
 		}
-		raw, _ := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusUnauthorized && !req.NoAuth && c.usesClientCredentials() && !refreshed {
 			// The cached access token was revoked or expired early: fetch a new one once, same key.
@@ -248,6 +250,11 @@ func (c *Client) Do(ctx context.Context, method, path string, req Request, out a
 			continue
 		}
 		retryable := resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504
+		if resp.StatusCode == http.StatusBadGateway && (readErr != nil || !json.Valid(raw)) {
+			// Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED, and we cannot tell whether this one does:
+			// fail closed instead of resending a request that may have reached the provider.
+			return nil, &Error{Status: resp.StatusCode, Message: "could not read the response body, so the payment outcome is unknown; check the payment status before sending again", Body: raw, BodyUnreadable: true}
+		}
 		if retryable && isPaymentStatusUnconfirmed(raw) {
 			// The provider outcome is unknown: resending could duplicate money. Return it as is.
 			retryable = false

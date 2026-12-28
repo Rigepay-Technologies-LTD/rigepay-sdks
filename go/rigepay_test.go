@@ -136,7 +136,6 @@ func TestPlain502And503AndProviderUnavailableStillRetry(t *testing.T) {
 		body   string
 	}{
 		"502 without the code":     {502, `{"status":"error","code":"bad_gateway"}`},
-		"502 non-JSON":             {502, `<html>`},
 		"503 PROVIDER_UNAVAILABLE": {503, `{"status":"error","code":"PROVIDER_UNAVAILABLE"}`},
 	} {
 		var calls int32
@@ -149,5 +148,46 @@ func TestPlain502And503AndProviderUnavailableStillRetry(t *testing.T) {
 		if err == nil || calls != 2 {
 			t.Fatalf("%s: expected 2 requests and an error, got %d, %v", name, calls, err)
 		}
+	}
+}
+
+// truncatedServer promises more bytes than it sends, so reading the body fails mid-way.
+func truncatedServer(status int, partial string, calls *int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(calls, 1)
+		w.Header().Set("Content-Length", "500")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(partial))
+	}))
+}
+
+func TestUnreadable502FailsClosedAndUnreadable503StillRetries(t *testing.T) {
+	cases := map[string]func(*int32) *httptest.Server{
+		"truncated 502": func(c *int32) *httptest.Server { return truncatedServer(502, `{"code":"PAYMENT_STA`, c) },
+		"non-JSON 502":  func(c *int32) *httptest.Server { return unconfirmedServer(502, `<html>bad gateway</html>`, c) },
+		"empty 502":     func(c *int32) *httptest.Server { return unconfirmedServer(502, ``, c) },
+	}
+	for name, mk := range cases {
+		var calls int32
+		srv := mk(&calls)
+		c := New("t")
+		c.BaseURL = srv.URL
+		c.MaxRetries = 3
+		_, err := c.Escrows.Create(context.Background(), map[string]any{"reference": "r"}, "")
+		srv.Close()
+		apiErr, ok := err.(*Error)
+		if !ok || apiErr.Status != 502 || !apiErr.BodyUnreadable || apiErr.Message == "" || calls != 1 {
+			t.Fatalf("%s: want one request and an unreadable-body error, got %d calls, %v", name, calls, err)
+		}
+	}
+	var calls int32
+	srv := truncatedServer(503, `{"code":"PROV`, &calls)
+	defer srv.Close()
+	c := New("t")
+	c.BaseURL = srv.URL
+	c.MaxRetries = 1
+	_, err := c.Escrows.Create(context.Background(), map[string]any{"reference": "r"}, "")
+	if err == nil || calls != 2 {
+		t.Fatalf("a 503 with an unreadable body must still retry, got %d calls, %v", calls, err)
 	}
 }

@@ -1,4 +1,4 @@
-import { RigePay, RigePayError, verifyWebhook, parseWebhook, sign } from './index.mjs'
+import { RigePay, RigePayError, PAYMENT_STATUS_UNCONFIRMED, verifyWebhook, parseWebhook, sign } from './index.mjs'
 
 const client = new RigePay({ token: 'k', maxRetries: 2 })
 const created: Record<string, unknown> = await client.escrows.create({ amount_cents: 1000 }, { idempotencyKey: 'a' })
@@ -12,6 +12,14 @@ const ok: boolean = verifyWebhook({ rawBody: new TextEncoder().encode('{}'), hea
 const parsed = parseWebhook({ rawBody: '{}', headers: {}, secret: 'k', url: 'https://x' })
 const sig: string = sign({ secret: 'k', url: 'https://x', timestamp: 1, requestId: 'r', body: '{}' })
 try { void created; void rows; void ok; void parsed; void sig } catch (e) { if (e instanceof RigePayError) console.log(e.status, e.code) }
+
+const unconfirmedCode: 'PAYMENT_STATUS_UNCONFIRMED' = PAYMENT_STATUS_UNCONFIRMED
+function branch(e: RigePayError): boolean {
+  const unconfirmed: boolean = e.isPaymentStatusUnconfirmed
+  const unreadable: boolean = e.bodyUnreadable
+  return unconfirmed || unreadable || e.code === unconfirmedCode
+}
+void branch
 
 const oauthClient = new RigePay({ clientId: 'id', clientSecret: 'secret' })
 const payout = await oauthClient.payouts.create({ amountCents: 10000, recipientName: 'Jane', remarks: 'May', phoneNumber: '0700000000' })

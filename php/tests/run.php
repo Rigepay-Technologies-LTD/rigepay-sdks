@@ -67,6 +67,31 @@ foreach ([[502, ['code' => 'bad_gateway']], [503, ['code' => 'PROVIDER_UNAVAILAB
     check($r['id'] === 'e1' && count($calls) === 2, "a {$first[0]} {$first[1]['code']} is still retried");
 }
 
+$unreadable = [
+    'a body read error' => fn() => throw new \RuntimeException('network error: partial', 502),
+    'a truncated JSON body' => fn() => ['status' => 502, 'headers' => [], 'body' => '{"code":"PAYMENT_STA'],
+    'a non-JSON body' => fn() => ['status' => 502, 'headers' => [], 'body' => '<html>'],
+];
+foreach ($unreadable as $name => $make) {
+    $n = 0;
+    $c = new Client('t', transport: function () use (&$n, $make) { $n++; return $make(); }, sleep: fn($s) => null);
+    try {
+        $c->escrows->create(['reference' => 'r']);
+        check(false, "502 with $name raises");
+    } catch (RigePayException $e) {
+        check($n === 1 && $e->status === 502 && $e->bodyUnreadable && !$e->isPaymentStatusUnconfirmed() && str_contains($e->getMessage(), 'unknown'), "502 with $name fails closed after one request");
+    }
+}
+$n = 0;
+$c = new Client('t', maxRetries: 1, transport: function () use (&$n) {
+    $n++;
+    if ($n === 1) {
+        throw new \RuntimeException('network error: partial', 503);
+    }
+    return ['status' => 200, 'headers' => [], 'body' => json_encode(['data' => ['id' => 'e1']])];
+}, sleep: fn($s) => null);
+check($c->escrows->create(['reference' => 'r'])['id'] === 'e1' && $n === 2, 'a 503 whose body cannot be read is still retried');
+
 // --- payments resources ---
 
 $base = 'https://api.rigepay.co.ke/api/v1';

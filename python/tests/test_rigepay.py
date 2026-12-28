@@ -28,6 +28,11 @@ class FakeResponse:
         return False
 
 
+class BrokenBody(io.BytesIO):
+    def read(self, *a):
+        raise OSError("connection reset")
+
+
 def scripted(responses, calls):
     def opener(req, timeout=None):
         calls.append(req)
@@ -89,6 +94,36 @@ class ClientTests(unittest.TestCase):
             client = Client("t", opener=scripted([first, (200, {"data": {"id": "e1"}})], calls), sleep=lambda s: None)
             self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
             self.assertEqual(len(calls), 2)
+
+    def test_unreadable_502_fails_closed_after_one_request(self):
+        for mk in (lambda: BrokenBody(b"{"), lambda: io.BytesIO(b'{"code":"PAYMENT_STA'), lambda: io.BytesIO(b"<html>"), lambda: io.BytesIO(b"")):
+            calls = []
+
+            def opener(req, timeout=None):
+                calls.append(req)
+                raise urllib.error.HTTPError(req.full_url, 502, "error", {}, mk())
+
+            client = Client("t", opener=opener, sleep=lambda s: None)
+            with self.assertRaises(RigePayError) as ctx:
+                client.escrows.create({"reference": "r"})
+            self.assertEqual(ctx.exception.status, 502)
+            self.assertTrue(ctx.exception.body_unreadable)
+            self.assertFalse(ctx.exception.is_payment_status_unconfirmed)
+            self.assertIn("unknown", ctx.exception.message)
+            self.assertEqual(len(calls), 1)
+
+    def test_unreadable_503_still_retries(self):
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(req.full_url, 503, "error", {}, BrokenBody(b""))
+            return FakeResponse(200, {"data": {"id": "e1"}})
+
+        client = Client("t", opener=opener, sleep=lambda s: None)
+        self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

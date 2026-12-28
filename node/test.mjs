@@ -105,3 +105,25 @@ test('502 without the code, and 503 PROVIDER_UNAVAILABLE, still retry', async ()
     assert.equal(calls.length, 2)
   }
 })
+
+function brokenBody(status, headers) {
+  const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"code":"PAYMENT_STA')); c.error(new TypeError('terminated')) } })
+  return new Response(body, { status, headers })
+}
+
+test('a 502 whose body cannot be read, is truncated or is not JSON fails closed after one request', async () => {
+  const bodies = [() => brokenBody(502), () => new Response('{"code":"PAYMENT_STA', { status: 502 }), () => new Response('<html>', { status: 502 })]
+  for (const mk of bodies) {
+    let n = 0
+    const client = new RigePay({ token: 't', maxRetries: 3, fetchImpl: async () => { n++; return mk() } })
+    await assert.rejects(client.escrows.create({ reference: 'r' }), (e) => e instanceof RigePayError && e.status === 502 && e.bodyUnreadable === true && e.isPaymentStatusUnconfirmed === false && /unknown/.test(e.message))
+    assert.equal(n, 1)
+  }
+})
+
+test('a 503 whose body cannot be read still retries', async () => {
+  let n = 0
+  const client = new RigePay({ token: 't', maxRetries: 1, fetchImpl: async () => { n++; return n === 1 ? brokenBody(503, { 'retry-after': '0' }) : new Response(JSON.stringify({ data: { id: 'e1' } }), { status: 200 }) } })
+  assert.equal((await client.escrows.create({ reference: 'r' })).id, 'e1')
+  assert.equal(n, 2)
+})
