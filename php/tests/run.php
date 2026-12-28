@@ -50,6 +50,23 @@ try {
     check(json_decode($calls[0]['payload'], true) === ['milestone_id' => 'm1'], 'release sends only the milestone');
 }
 
+$msg = 'We could not confirm this payment yet. Please check its status before trying again.';
+$calls = [];
+$responses = [[502, ['code' => 'PAYMENT_STATUS_UNCONFIRMED', 'message' => $msg]], [200, ['data' => ['id' => 'e1']]]];
+try {
+    $client->escrows->create(['reference' => 'r']);
+    check(false, 'a 502 PAYMENT_STATUS_UNCONFIRMED raises');
+} catch (RigePayException $e) {
+    check($e->status === 502 && $e->errorCode === 'PAYMENT_STATUS_UNCONFIRMED' && $e->isPaymentStatusUnconfirmed() && str_contains($e->getMessage(), $msg), 'PAYMENT_STATUS_UNCONFIRMED keeps its code and message');
+    check(count($calls) === 1, 'PAYMENT_STATUS_UNCONFIRMED is never retried (exactly one request)');
+}
+foreach ([[502, ['code' => 'bad_gateway']], [503, ['code' => 'PROVIDER_UNAVAILABLE']]] as $first) {
+    $calls = [];
+    $responses = [$first, [200, ['data' => ['id' => 'e1']]]];
+    $r = $client->escrows->create(['reference' => 'r']);
+    check($r['id'] === 'e1' && count($calls) === 2, "a {$first[0]} {$first[1]['code']} is still retried");
+}
+
 // --- payments resources ---
 
 $base = 'https://api.rigepay.co.ke/api/v1';

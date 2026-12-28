@@ -2,6 +2,8 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 
 const DEFAULT_BASE_URL = 'https://api.rigepay.co.ke/api/v1'
 const RETRY_STATUSES = new Set([429, 502, 503, 504])
+// The provider outcome is unknown, so resending could duplicate money: never retried.
+export const PAYMENT_STATUS_UNCONFIRMED = 'PAYMENT_STATUS_UNCONFIRMED'
 
 export class RigePayError extends Error {
   constructor({ status, code, message, requestId, body }) {
@@ -11,6 +13,19 @@ export class RigePayError extends Error {
     this.code = code
     this.requestId = requestId
     this.body = body
+  }
+
+  // True when the payment may or may not have gone through: query its status before sending again.
+  get isPaymentStatusUnconfirmed() {
+    return this.code === PAYMENT_STATUS_UNCONFIRMED
+  }
+}
+
+function isUnconfirmed(text) {
+  try {
+    return JSON.parse(text)?.code === PAYMENT_STATUS_UNCONFIRMED
+  } catch {
+    return false
   }
 }
 
@@ -96,11 +111,11 @@ export class RigePay {
         if (this._cached?.accessToken === bearer) this._cached = null
         continue
       }
-      if (RETRY_STATUSES.has(res.status) && attempt < this.maxRetries) {
+      const text = await res.text()
+      if (RETRY_STATUSES.has(res.status) && attempt < this.maxRetries && !isUnconfirmed(text)) {
         await sleep(backoff(attempt, Number(res.headers.get('retry-after')) || 0))
         continue
       }
-      const text = await res.text()
       let json
       try {
         json = text ? JSON.parse(text) : {}

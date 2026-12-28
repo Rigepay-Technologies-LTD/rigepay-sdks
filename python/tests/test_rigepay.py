@@ -71,6 +71,25 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(json.loads(calls[0].data), {"milestone_id": "m1"})
 
+    def test_payment_status_unconfirmed_is_never_retried(self):
+        calls = []
+        msg = "We could not confirm this payment yet. Please check its status before trying again."
+        client = Client("t", opener=scripted([(502, {"code": "PAYMENT_STATUS_UNCONFIRMED", "message": msg}), (200, {"data": {}})], calls), sleep=lambda s: None)
+        with self.assertRaises(RigePayError) as ctx:
+            client.escrows.create({"reference": "r"})
+        self.assertEqual(ctx.exception.status, 502)
+        self.assertEqual(ctx.exception.code, "PAYMENT_STATUS_UNCONFIRMED")
+        self.assertEqual(ctx.exception.message, msg)
+        self.assertTrue(ctx.exception.is_payment_status_unconfirmed)
+        self.assertEqual(len(calls), 1)
+
+    def test_other_502_and_503_provider_unavailable_still_retry(self):
+        for first in ((502, {"code": "bad_gateway"}), (503, {"code": "PROVIDER_UNAVAILABLE"})):
+            calls = []
+            client = Client("t", opener=scripted([first, (200, {"data": {"id": "e1"}})], calls), sleep=lambda s: None)
+            self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
+            self.assertEqual(len(calls), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

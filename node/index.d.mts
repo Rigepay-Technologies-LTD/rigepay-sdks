@@ -1,3 +1,6 @@
+/** Error code when the provider outcome is unknown. Never auto-retried: query the payment status before sending again. */
+export const PAYMENT_STATUS_UNCONFIRMED: 'PAYMENT_STATUS_UNCONFIRMED'
+
 export interface RigePayErrorInit {
   status: number
   code?: string
@@ -13,6 +16,7 @@ export class RigePayError extends Error {
   code?: string
   requestId?: string
   body?: unknown
+  readonly isPaymentStatusUnconfirmed: boolean
 }
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>

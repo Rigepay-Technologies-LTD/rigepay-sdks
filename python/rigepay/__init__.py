@@ -19,6 +19,8 @@ from typing import Any, Callable, Mapping, Optional
 
 DEFAULT_BASE_URL = "https://api.rigepay.co.ke/api/v1"
 RETRY_STATUSES = {429, 502, 503, 504}
+# The provider outcome is unknown, so resending could duplicate money: never retried.
+PAYMENT_STATUS_UNCONFIRMED = "PAYMENT_STATUS_UNCONFIRMED"
 
 
 class RigePayError(Exception):
@@ -29,12 +31,25 @@ class RigePayError(Exception):
         self.message = message
         self.body = body
 
+    @property
+    def is_payment_status_unconfirmed(self) -> bool:
+        """True when the payment may or may not have gone through: query its status before sending again."""
+        return self.code == PAYMENT_STATUS_UNCONFIRMED
+
 
 def _backoff(attempt: int, retry_after: float) -> float:
     if retry_after > 0:
         return min(retry_after, 30.0)
     base = min(0.5 * (2 ** attempt), 8.0)
     return base / 2 + random.random() * (base / 2)
+
+
+def _is_unconfirmed(raw: bytes) -> bool:
+    try:
+        body = json.loads(raw) if raw else {}
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == PAYMENT_STATUS_UNCONFIRMED
 
 
 class Client:
@@ -128,7 +143,7 @@ class Client:
                 refreshed = True
                 self._invalidate_token(bearer)
                 continue
-            if status in RETRY_STATUSES and attempt < self.max_retries:
+            if status in RETRY_STATUSES and attempt < self.max_retries and not _is_unconfirmed(raw):
                 self._sleep(_backoff(attempt, retry_after))
                 continue
             try:

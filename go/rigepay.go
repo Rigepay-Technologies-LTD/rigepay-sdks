@@ -134,6 +134,20 @@ type Error struct {
 	Body    json.RawMessage
 }
 
+// CodePaymentStatusUnconfirmed is the error code of a response whose provider outcome is unknown.
+// It is never retried: query the payment status before sending again.
+const CodePaymentStatusUnconfirmed = "PAYMENT_STATUS_UNCONFIRMED"
+
+// IsPaymentStatusUnconfirmed reports whether the payment may or may not have gone through.
+func (e *Error) IsPaymentStatusUnconfirmed() bool { return e.Code == CodePaymentStatusUnconfirmed }
+
+func isPaymentStatusUnconfirmed(raw []byte) bool {
+	var b struct {
+		Code string `json:"code"`
+	}
+	return json.Unmarshal(raw, &b) == nil && b.Code == CodePaymentStatusUnconfirmed
+}
+
 func (e *Error) Error() string {
 	if e.Code != "" {
 		return fmt.Sprintf("rigepay: %d %s: %s", e.Status, e.Code, e.Message)
@@ -234,6 +248,10 @@ func (c *Client) Do(ctx context.Context, method, path string, req Request, out a
 			continue
 		}
 		retryable := resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504
+		if retryable && isPaymentStatusUnconfirmed(raw) {
+			// The provider outcome is unknown: resending could duplicate money. Return it as is.
+			retryable = false
+		}
 		if retryable && attempt < c.MaxRetries {
 			ra, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 			if !sleep(ctx, backoff(attempt, time.Duration(ra)*time.Second)) {

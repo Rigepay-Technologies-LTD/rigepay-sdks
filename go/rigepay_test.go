@@ -105,3 +105,49 @@ func TestErrorsCarryTheCodeAndAreNotRetried(t *testing.T) {
 		t.Fatalf("a 409 must not be retried, got %d calls", calls)
 	}
 }
+
+func unconfirmedServer(status int, body string, calls *int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(calls, 1)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+}
+
+func TestPaymentStatusUnconfirmedIsNeverRetried(t *testing.T) {
+	var calls int32
+	srv := unconfirmedServer(502, `{"status":"error","code":"PAYMENT_STATUS_UNCONFIRMED","message":"We could not confirm this payment yet. Please check its status before trying again."}`, &calls)
+	defer srv.Close()
+	c := New("t")
+	c.BaseURL = srv.URL
+	_, err := c.Escrows.Create(context.Background(), map[string]any{"reference": "r"}, "")
+	apiErr, ok := err.(*Error)
+	if !ok || apiErr.Status != 502 || apiErr.Code != CodePaymentStatusUnconfirmed || !apiErr.IsPaymentStatusUnconfirmed() || apiErr.Message == "" {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected exactly 1 request, got %d", calls)
+	}
+}
+
+func TestPlain502And503AndProviderUnavailableStillRetry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"502 without the code":     {502, `{"status":"error","code":"bad_gateway"}`},
+		"502 non-JSON":             {502, `<html>`},
+		"503 PROVIDER_UNAVAILABLE": {503, `{"status":"error","code":"PROVIDER_UNAVAILABLE"}`},
+	} {
+		var calls int32
+		srv := unconfirmedServer(tc.status, tc.body, &calls)
+		c := New("t")
+		c.BaseURL = srv.URL
+		c.MaxRetries = 1
+		_, err := c.Escrows.Create(context.Background(), map[string]any{"reference": "r"}, "")
+		srv.Close()
+		if err == nil || calls != 2 {
+			t.Fatalf("%s: expected 2 requests and an error, got %d, %v", name, calls, err)
+		}
+	}
+}

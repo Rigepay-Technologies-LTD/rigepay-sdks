@@ -6,9 +6,18 @@ namespace RigePay;
 
 class RigePayException extends \RuntimeException
 {
+    /** The provider outcome is unknown, so resending could duplicate money: never auto-retried. */
+    public const PAYMENT_STATUS_UNCONFIRMED = 'PAYMENT_STATUS_UNCONFIRMED';
+
     public function __construct(public int $status, public ?string $errorCode, string $message, public mixed $body = null)
     {
         parent::__construct("{$status} " . ($errorCode ?? '') . ": {$message}");
+    }
+
+    /** True when the payment may or may not have gone through: query its status before sending again. */
+    public function isPaymentStatusUnconfirmed(): bool
+    {
+        return $this->errorCode === self::PAYMENT_STATUS_UNCONFIRMED;
     }
 }
 
@@ -185,7 +194,8 @@ class Client
                 }
                 continue;
             }
-            if (in_array($res['status'], [429, 502, 503, 504], true) && $attempt < $this->maxRetries) {
+            $unconfirmed = (json_decode($res['body'], true)['code'] ?? null) === RigePayException::PAYMENT_STATUS_UNCONFIRMED;
+            if (in_array($res['status'], [429, 502, 503, 504], true) && $attempt < $this->maxRetries && !$unconfirmed) {
                 $this->pause($this->backoff($attempt, (float) ($res['headers']['retry-after'] ?? 0)));
                 continue;
             }
