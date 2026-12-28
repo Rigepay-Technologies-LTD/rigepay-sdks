@@ -19,15 +19,24 @@ from typing import Any, Callable, Mapping, Optional
 
 DEFAULT_BASE_URL = "https://api.rigepay.co.ke/api/v1"
 RETRY_STATUSES = {429, 502, 503, 504}
+# The provider outcome is unknown, so resending could duplicate money: never retried.
+PAYMENT_STATUS_UNCONFIRMED = "PAYMENT_STATUS_UNCONFIRMED"
 
 
 class RigePayError(Exception):
-    def __init__(self, status: int, code: Optional[str], message: str, body: Any = None):
+    def __init__(self, status: int, code: Optional[str], message: str, body: Any = None, body_unreadable: bool = False):
         super().__init__(f"{status} {code or ''}: {message}".strip())
         self.status = status
         self.code = code
         self.message = message
         self.body = body
+        # True when a 502 body was truncated or not JSON: the payment outcome is unknown.
+        self.body_unreadable = body_unreadable
+
+    @property
+    def is_payment_status_unconfirmed(self) -> bool:
+        """True when the payment may or may not have gone through: query its status before sending again."""
+        return self.code == PAYMENT_STATUS_UNCONFIRMED
 
 
 def _backoff(attempt: int, retry_after: float) -> float:
@@ -35,6 +44,22 @@ def _backoff(attempt: int, retry_after: float) -> float:
         return min(retry_after, 30.0)
     base = min(0.5 * (2 ** attempt), 8.0)
     return base / 2 + random.random() * (base / 2)
+
+
+def _is_json(raw: bytes) -> bool:
+    try:
+        json.loads(raw)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_unconfirmed(raw: bytes) -> bool:
+    try:
+        body = json.loads(raw) if raw else {}
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == PAYMENT_STATUS_UNCONFIRMED
 
 
 class Client:
@@ -116,7 +141,11 @@ class Client:
                     raw, status = resp.read(), resp.status
                     retry_after = 0.0
             except urllib.error.HTTPError as err:
-                raw, status = err.read(), err.code
+                status = err.code
+                try:
+                    raw = err.read()
+                except Exception:  # truncated or failed read (IncompleteRead, OSError)
+                    raw = None
                 retry_after = float(err.headers.get("Retry-After") or 0) if err.headers else 0.0
             except urllib.error.URLError:
                 if attempt >= self.max_retries:
@@ -128,7 +157,12 @@ class Client:
                 refreshed = True
                 self._invalidate_token(bearer)
                 continue
-            if status in RETRY_STATUSES and attempt < self.max_retries:
+            if status == 502 and method not in ("GET", "HEAD") and (raw is None or not _is_json(raw)):
+                # Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED and we cannot tell whether this one does: fail closed.
+                raise RigePayError(502, None, "could not read the response body, so the payment outcome is unknown; check the payment status before sending again", None, body_unreadable=True)
+            if raw is None:
+                raw = b""
+            if status in RETRY_STATUSES and attempt < self.max_retries and not _is_unconfirmed(raw):
                 self._sleep(_backoff(attempt, retry_after))
                 continue
             try:

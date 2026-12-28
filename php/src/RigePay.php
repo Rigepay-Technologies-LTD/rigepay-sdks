@@ -6,9 +6,18 @@ namespace RigePay;
 
 class RigePayException extends \RuntimeException
 {
-    public function __construct(public int $status, public ?string $errorCode, string $message, public mixed $body = null)
+    /** The provider outcome is unknown, so resending could duplicate money: never auto-retried. */
+    public const PAYMENT_STATUS_UNCONFIRMED = 'PAYMENT_STATUS_UNCONFIRMED';
+
+    public function __construct(public int $status, public ?string $errorCode, string $message, public mixed $body = null, public bool $bodyUnreadable = false)
     {
         parent::__construct("{$status} " . ($errorCode ?? '') . ": {$message}");
+    }
+
+    /** True when the payment may or may not have gone through: query its status before sending again. */
+    public function isPaymentStatusUnconfirmed(): bool
+    {
+        return $this->errorCode === self::PAYMENT_STATUS_UNCONFIRMED;
     }
 }
 
@@ -137,8 +146,10 @@ class Client
         $body = curl_exec($ch);
         if ($body === false) {
             $error = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
             curl_close($ch);
-            throw new \RuntimeException("network error: $error");
+            // The status rides in the exception code so a failed 502 body read is not mistaken for a plain network error.
+            throw new \RuntimeException("network error: $error", $status);
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         curl_close($ch);
@@ -170,6 +181,10 @@ class Client
             try {
                 $res = $this->send($method, $url, $headers, $payload);
             } catch (\RuntimeException $e) {
+                if ($e->getCode() === 502 && !in_array($method, ['GET', 'HEAD'], true)) {
+                    // Headers said 502 but the body could not be read: fail closed, the outcome is unknown.
+                    throw new RigePayException(502, null, 'could not read the response body, so the payment outcome is unknown; check the payment status before sending again', null, true);
+                }
                 if ($attempt >= $this->maxRetries) {
                     throw $e;
                 }
@@ -185,7 +200,11 @@ class Client
                 }
                 continue;
             }
-            if (in_array($res['status'], [429, 502, 503, 504], true) && $attempt < $this->maxRetries) {
+            if ($res['status'] === 502 && !in_array($method, ['GET', 'HEAD'], true) && !is_array(json_decode($res['body'], true))) {
+                throw new RigePayException(502, null, 'could not read the response body, so the payment outcome is unknown; check the payment status before sending again', null, true);
+            }
+            $unconfirmed = (json_decode($res['body'], true)['code'] ?? null) === RigePayException::PAYMENT_STATUS_UNCONFIRMED;
+            if (in_array($res['status'], [429, 502, 503, 504], true) && $attempt < $this->maxRetries && !$unconfirmed) {
                 $this->pause($this->backoff($attempt, (float) ($res['headers']['retry-after'] ?? 0)));
                 continue;
             }

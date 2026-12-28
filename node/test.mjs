@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { RigePay, RigePayError, sign, verifyWebhook, parseWebhook } from './index.mjs'
+import { RigePay, RigePayError, PAYMENT_STATUS_UNCONFIRMED, sign, verifyWebhook, parseWebhook } from './index.mjs'
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors.json', import.meta.url), 'utf8')).signature
 
@@ -87,4 +87,56 @@ test('uploadProof declares the SHA-256, uploads without a Content-Length header 
   assert.equal(calls[1].init.method, 'PUT')
   assert.deepEqual(Object.keys(calls[1].init.headers), ['Content-Type'])
   assert.ok(calls[2].url.endsWith('/escrows/e1/proofs/p1/finalize'))
+})
+
+test('502 PAYMENT_STATUS_UNCONFIRMED is never retried and keeps its code and message', async () => {
+  const calls = []
+  const message = 'We could not confirm this payment yet. Please check its status before trying again.'
+  const client = new RigePay({ token: 't', maxRetries: 3, fetchImpl: fakeFetch([{ status: 502, body: { status: 'error', code: 'PAYMENT_STATUS_UNCONFIRMED', message } }, { status: 200, body: {} }], calls) })
+  await assert.rejects(client.escrows.create({ reference: 'r' }), (e) => e instanceof RigePayError && e.status === 502 && e.code === PAYMENT_STATUS_UNCONFIRMED && e.isPaymentStatusUnconfirmed === true && e.message === message)
+  assert.equal(calls.length, 1)
+})
+
+test('502 without the code, and 503 PROVIDER_UNAVAILABLE, still retry', async () => {
+  for (const r of [{ status: 502, body: { code: 'bad_gateway' } }, { status: 503, body: { code: 'PROVIDER_UNAVAILABLE' }, headers: { 'retry-after': '0' } }]) {
+    const calls = []
+    const client = new RigePay({ token: 't', maxRetries: 1, fetchImpl: fakeFetch([r, { status: 200, body: { data: { id: 'e1' } } }], calls) })
+    assert.equal((await client.escrows.create({ reference: 'r' })).id, 'e1')
+    assert.equal(calls.length, 2)
+  }
+})
+
+function brokenBody(status, headers) {
+  const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"code":"PAYMENT_STA')); c.error(new TypeError('terminated')) } })
+  return new Response(body, { status, headers })
+}
+
+test('a 502 whose body cannot be read, is truncated or is not JSON fails closed after one request', async () => {
+  const bodies = [() => brokenBody(502), () => new Response('{"code":"PAYMENT_STA', { status: 502 }), () => new Response('<html>', { status: 502 })]
+  for (const mk of bodies) {
+    let n = 0
+    const client = new RigePay({ token: 't', maxRetries: 3, fetchImpl: async () => { n++; return mk() } })
+    await assert.rejects(client.escrows.create({ reference: 'r' }), (e) => e instanceof RigePayError && e.status === 502 && e.bodyUnreadable === true && e.isPaymentStatusUnconfirmed === false && /unknown/.test(e.message))
+    assert.equal(n, 1)
+  }
+})
+
+test('a 503 whose body cannot be read still retries', async () => {
+  let n = 0
+  const client = new RigePay({ token: 't', maxRetries: 1, fetchImpl: async () => { n++; return n === 1 ? brokenBody(503, { 'retry-after': '0' }) : new Response(JSON.stringify({ data: { id: 'e1' } }), { status: 200 }) } })
+  assert.equal((await client.escrows.create({ reference: 'r' })).id, 'e1')
+  assert.equal(n, 2)
+})
+
+test('GET keeps retrying an unreadable or HTML 502, but never one carrying the unconfirmed code', async () => {
+  for (const mk of [() => brokenBody(502), () => new Response('<html>', { status: 502 })]) {
+    let n = 0
+    const client = new RigePay({ token: 't', maxRetries: 1, fetchImpl: async () => { n++; return n === 1 ? mk() : new Response(JSON.stringify({ data: { id: 'e1' } }), { status: 200 }) } })
+    assert.equal((await client.escrows.get('e1')).id, 'e1')
+    assert.equal(n, 2)
+  }
+  let n = 0
+  const client = new RigePay({ token: 't', maxRetries: 3, fetchImpl: async () => { n++; return new Response(JSON.stringify({ code: 'PAYMENT_STATUS_UNCONFIRMED', message: 'm' }), { status: 502 }) } })
+  await assert.rejects(client.escrows.get('e1'), (e) => e.isPaymentStatusUnconfirmed === true)
+  assert.equal(n, 1)
 })

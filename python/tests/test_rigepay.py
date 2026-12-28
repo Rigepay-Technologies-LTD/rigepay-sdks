@@ -28,6 +28,11 @@ class FakeResponse:
         return False
 
 
+class BrokenBody(io.BytesIO):
+    def read(self, *a):
+        raise OSError("connection reset")
+
+
 def scripted(responses, calls):
     def opener(req, timeout=None):
         calls.append(req)
@@ -70,6 +75,75 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "dispute_active")
         self.assertEqual(len(calls), 1)
         self.assertEqual(json.loads(calls[0].data), {"milestone_id": "m1"})
+
+    def test_payment_status_unconfirmed_is_never_retried(self):
+        calls = []
+        msg = "We could not confirm this payment yet. Please check its status before trying again."
+        client = Client("t", opener=scripted([(502, {"code": "PAYMENT_STATUS_UNCONFIRMED", "message": msg}), (200, {"data": {}})], calls), sleep=lambda s: None)
+        with self.assertRaises(RigePayError) as ctx:
+            client.escrows.create({"reference": "r"})
+        self.assertEqual(ctx.exception.status, 502)
+        self.assertEqual(ctx.exception.code, "PAYMENT_STATUS_UNCONFIRMED")
+        self.assertEqual(ctx.exception.message, msg)
+        self.assertTrue(ctx.exception.is_payment_status_unconfirmed)
+        self.assertEqual(len(calls), 1)
+
+    def test_other_502_and_503_provider_unavailable_still_retry(self):
+        for first in ((502, {"code": "bad_gateway"}), (503, {"code": "PROVIDER_UNAVAILABLE"})):
+            calls = []
+            client = Client("t", opener=scripted([first, (200, {"data": {"id": "e1"}})], calls), sleep=lambda s: None)
+            self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
+            self.assertEqual(len(calls), 2)
+
+    def test_unreadable_502_fails_closed_after_one_request(self):
+        for mk in (lambda: BrokenBody(b"{"), lambda: io.BytesIO(b'{"code":"PAYMENT_STA'), lambda: io.BytesIO(b"<html>"), lambda: io.BytesIO(b"")):
+            calls = []
+
+            def opener(req, timeout=None):
+                calls.append(req)
+                raise urllib.error.HTTPError(req.full_url, 502, "error", {}, mk())
+
+            client = Client("t", opener=opener, sleep=lambda s: None)
+            with self.assertRaises(RigePayError) as ctx:
+                client.escrows.create({"reference": "r"})
+            self.assertEqual(ctx.exception.status, 502)
+            self.assertTrue(ctx.exception.body_unreadable)
+            self.assertFalse(ctx.exception.is_payment_status_unconfirmed)
+            self.assertIn("unknown", ctx.exception.message)
+            self.assertEqual(len(calls), 1)
+
+    def test_unreadable_503_still_retries(self):
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(req)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(req.full_url, 503, "error", {}, BrokenBody(b""))
+            return FakeResponse(200, {"data": {"id": "e1"}})
+
+        client = Client("t", opener=opener, sleep=lambda s: None)
+        self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
+        self.assertEqual(len(calls), 2)
+
+    def test_get_keeps_retrying_an_unreadable_502_but_not_the_unconfirmed_code(self):
+        for mk in (lambda: BrokenBody(b""), lambda: io.BytesIO(b"<html>")):
+            calls = []
+
+            def opener(req, timeout=None):
+                calls.append(req)
+                if len(calls) == 1:
+                    raise urllib.error.HTTPError(req.full_url, 502, "error", {}, mk())
+                return FakeResponse(200, {"data": {"id": "e1"}})
+
+            client = Client("t", opener=opener, sleep=lambda s: None)
+            self.assertEqual(client.escrows.get("e1")["id"], "e1")
+            self.assertEqual(len(calls), 2)
+        calls = []
+        client = Client("t", opener=scripted([(502, {"code": "PAYMENT_STATUS_UNCONFIRMED", "message": "m"}), (200, {"data": {}})], calls), sleep=lambda s: None)
+        with self.assertRaises(RigePayError) as ctx:
+            client.escrows.get("e1")
+        self.assertTrue(ctx.exception.is_payment_status_unconfirmed)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,41 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 
 const DEFAULT_BASE_URL = 'https://api.rigepay.co.ke/api/v1'
 const RETRY_STATUSES = new Set([429, 502, 503, 504])
+// The provider outcome is unknown, so resending could duplicate money: never retried.
+export const PAYMENT_STATUS_UNCONFIRMED = 'PAYMENT_STATUS_UNCONFIRMED'
 
 export class RigePayError extends Error {
-  constructor({ status, code, message, requestId, body }) {
+  constructor({ status, code, message, requestId, body, bodyUnreadable = false }) {
     super(message || `RigePay request failed with status ${status}`)
     this.name = 'RigePayError'
     this.status = status
     this.code = code
     this.requestId = requestId
     this.body = body
+    // True when a 502 body was truncated or not JSON: the payment outcome is unknown.
+    this.bodyUnreadable = bodyUnreadable
+  }
+
+  // True when the payment may or may not have gone through: query its status before sending again.
+  get isPaymentStatusUnconfirmed() {
+    return this.code === PAYMENT_STATUS_UNCONFIRMED
+  }
+}
+
+function isJson(text) {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isUnconfirmed(text) {
+  try {
+    return JSON.parse(text)?.code === PAYMENT_STATUS_UNCONFIRMED
+  } catch {
+    return false
   }
 }
 
@@ -96,11 +122,23 @@ export class RigePay {
         if (this._cached?.accessToken === bearer) this._cached = null
         continue
       }
-      if (RETRY_STATUSES.has(res.status) && attempt < this.maxRetries) {
+      let text
+      let readFailed = false
+      try {
+        text = await res.text()
+      } catch (err) {
+        readFailed = true
+        text = ''
+        if (res.status !== 502 && !RETRY_STATUSES.has(res.status)) throw err
+      }
+      if (res.status === 502 && method !== 'GET' && method !== 'HEAD' && (readFailed || !isJson(text))) {
+        // Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED and we cannot tell whether this one does: fail closed (GET and HEAD move no money and keep retrying).
+        throw new RigePayError({ status: 502, message: 'RigePay response body could not be read, so the payment outcome is unknown; check the payment status before sending again', requestId: res.headers.get('x-request-id') || undefined, body: text || undefined, bodyUnreadable: true })
+      }
+      if (RETRY_STATUSES.has(res.status) && attempt < this.maxRetries && !isUnconfirmed(text)) {
         await sleep(backoff(attempt, Number(res.headers.get('retry-after')) || 0))
         continue
       }
-      const text = await res.text()
       let json
       try {
         json = text ? JSON.parse(text) : {}

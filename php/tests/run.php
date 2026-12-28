@@ -50,6 +50,65 @@ try {
     check(json_decode($calls[0]['payload'], true) === ['milestone_id' => 'm1'], 'release sends only the milestone');
 }
 
+$msg = 'We could not confirm this payment yet. Please check its status before trying again.';
+$calls = [];
+$responses = [[502, ['code' => 'PAYMENT_STATUS_UNCONFIRMED', 'message' => $msg]], [200, ['data' => ['id' => 'e1']]]];
+try {
+    $client->escrows->create(['reference' => 'r']);
+    check(false, 'a 502 PAYMENT_STATUS_UNCONFIRMED raises');
+} catch (RigePayException $e) {
+    check($e->status === 502 && $e->errorCode === 'PAYMENT_STATUS_UNCONFIRMED' && $e->isPaymentStatusUnconfirmed() && str_contains($e->getMessage(), $msg), 'PAYMENT_STATUS_UNCONFIRMED keeps its code and message');
+    check(count($calls) === 1, 'PAYMENT_STATUS_UNCONFIRMED is never retried (exactly one request)');
+}
+foreach ([[502, ['code' => 'bad_gateway']], [503, ['code' => 'PROVIDER_UNAVAILABLE']]] as $first) {
+    $calls = [];
+    $responses = [$first, [200, ['data' => ['id' => 'e1']]]];
+    $r = $client->escrows->create(['reference' => 'r']);
+    check($r['id'] === 'e1' && count($calls) === 2, "a {$first[0]} {$first[1]['code']} is still retried");
+}
+
+$unreadable = [
+    'a body read error' => fn() => throw new \RuntimeException('network error: partial', 502),
+    'a truncated JSON body' => fn() => ['status' => 502, 'headers' => [], 'body' => '{"code":"PAYMENT_STA'],
+    'a non-JSON body' => fn() => ['status' => 502, 'headers' => [], 'body' => '<html>'],
+];
+foreach ($unreadable as $name => $make) {
+    $n = 0;
+    $c = new Client('t', transport: function () use (&$n, $make) { $n++; return $make(); }, sleep: fn($s) => null);
+    try {
+        $c->escrows->create(['reference' => 'r']);
+        check(false, "502 with $name raises");
+    } catch (RigePayException $e) {
+        check($n === 1 && $e->status === 502 && $e->bodyUnreadable && !$e->isPaymentStatusUnconfirmed() && str_contains($e->getMessage(), 'unknown'), "502 with $name fails closed after one request");
+    }
+}
+$n = 0;
+$c = new Client('t', maxRetries: 1, transport: function () use (&$n) {
+    $n++;
+    if ($n === 1) {
+        throw new \RuntimeException('network error: partial', 503);
+    }
+    return ['status' => 200, 'headers' => [], 'body' => json_encode(['data' => ['id' => 'e1']])];
+}, sleep: fn($s) => null);
+check($c->escrows->create(['reference' => 'r'])['id'] === 'e1' && $n === 2, 'a 503 whose body cannot be read is still retried');
+
+foreach (['a body read error' => fn() => throw new \RuntimeException('network error: partial', 502), 'an HTML body' => fn() => ['status' => 502, 'headers' => [], 'body' => '<html>']] as $name => $make) {
+    $n = 0;
+    $c = new Client('t', maxRetries: 1, transport: function () use (&$n, $make) {
+        $n++;
+        return $n === 1 ? $make() : ['status' => 200, 'headers' => [], 'body' => json_encode(['data' => ['id' => 'e1']])];
+    }, sleep: fn($s) => null);
+    check($c->escrows->get('e1')['id'] === 'e1' && $n === 2, "a GET 502 with $name is still retried");
+}
+$n = 0;
+$c = new Client('t', maxRetries: 3, transport: function () use (&$n) { $n++; return ['status' => 502, 'headers' => [], 'body' => json_encode(['code' => 'PAYMENT_STATUS_UNCONFIRMED', 'message' => 'm'])]; }, sleep: fn($s) => null);
+try {
+    $c->escrows->get('e1');
+    check(false, 'a GET 502 PAYMENT_STATUS_UNCONFIRMED raises');
+} catch (RigePayException $e) {
+    check($n === 1 && $e->isPaymentStatusUnconfirmed(), 'a GET 502 PAYMENT_STATUS_UNCONFIRMED is never retried');
+}
+
 // --- payments resources ---
 
 $base = 'https://api.rigepay.co.ke/api/v1';

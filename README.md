@@ -3,7 +3,7 @@
 Small, dependency-free clients for the RigePay developer API (payments and escrow) in Node.js, Go, Python and PHP. Each one:
 
 - adds an `X-Idempotency-Key` to every `POST` (or uses the one you pass) and **reuses it on retries**;
-- retries 429 and 502/503/504 and network errors with backoff, honouring `Retry-After`, and never retries other 4xx;
+- retries 429 and 502/503/504 and network errors with backoff, honouring `Retry-After`, and never retries other 4xx. The exception is a response with error code `PAYMENT_STATUS_UNCONFIRMED` (HTTP 502, provider outcome unknown): it is **never retried** and is returned at once. If you receive `PAYMENT_STATUS_UNCONFIRMED`, query the payment status before sending again; do not resend the request. The error exposes it as `isPaymentStatusUnconfirmed` (Node, PHP method), `is_payment_status_unconfirmed` (Python) and `IsPaymentStatusUnconfirmed()` (Go). On `POST`, `PUT`, `PATCH` and `DELETE`, a 502 whose body cannot be read completely or is not JSON is treated the same way (the code may be hidden in it): it is never retried and is raised at once with `bodyUnreadable` / `body_unreadable` / `BodyUnreadable` set and a message saying the outcome is unknown. `GET` and `HEAD` move no money, so they keep retrying such a 502 (but never one carrying `PAYMENT_STATUS_UNCONFIRMED`). A `503 PROVIDER_UNAVAILABLE` means the request was provably not sent and is retried as usual;
 - raises a typed error carrying the HTTP status and RigePay `code` (for `/oauth/token` errors, the OAuth `error`);
 - authenticates with a static key (`OAK_...`) or with OAuth client credentials: the access token is fetched from `POST /oauth/token`, cached until 60 seconds before `expires_in` runs out, and refetched once if a request answers 401 (the retry keeps its idempotency key);
 - takes and returns amounts as **integer cents**. Node and Python throw a `TypeError` on a float, and Go uses `int64`. PHP amount parameters are typed `int`, and bulk-payout rows are checked with `is_int`. In PHP, a calling file without `declare(strict_types=1)` that passes `10.5` gets a deprecation notice and the value is truncated to `10`, so declare strict types;
@@ -107,9 +107,9 @@ The tests use mocked transports and make no network calls.
 
 | SDK | Run the tests | Status |
 |---|---|---|
-| `node/` | `node --test` | tested (41 tests, node 24) |
-| `go/` | `GOWORK=off go test ./...` | tested (12 tests, 26 subtests, go 1.26) |
-| `python/` | `python -m unittest discover -s tests` | tested (14 tests, python 3.12 and 3.10) |
-| `php/` | `php tests/run.php` | escrow checks tested (9 checks, php:8.3); the payments checks have not been run yet |
+| `node/` | `node --test`; typings: `npm run typecheck` (needs `typescript`) | tested (49 tests, node 22) |
+| `go/` | `GOWORK=off go test ./...` | tested (18 tests, go) |
+| `python/` | `python3 -m unittest tests.test_rigepay tests.test_payments` from `python/` | tested (19 tests) |
+| `php/` | `php tests/run.php` from `php/` (mount the repo root: it reads `../vectors.json`) | tested (56 checks, php:8.3) |
 
 Nothing here is published. Publishing (npm, pkg.go.dev, PyPI, Packagist), a licence and a git repository for this folder are decisions for RigePay.
