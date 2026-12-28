@@ -107,9 +107,9 @@ The tests use mocked transports and make no network calls.
 
 | SDK | Run the tests | Status |
 |---|---|---|
-| `node/` | `node --test`; typings: `npm run typecheck` (needs `typescript`) | tested (48 tests, node 22) |
-| `go/` | `GOWORK=off go test ./...` | tested (17 tests, go) |
-| `python/` | `python3 -m unittest tests.test_rigepay tests.test_payments` from `python/` | tested (18 tests) |
-| `php/` | `php tests/run.php` from `php/` (mount the repo root: it reads `../vectors.json`) | tested (53 checks, php:8.3) |
+| `node/` | `node --test`; typings: `npm run typecheck` (needs `typescript`) | tested (49 tests, node 22) |
+| `go/` | `GOWORK=off go test ./...` | tested (18 tests, go) |
+| `python/` | `python3 -m unittest tests.test_rigepay tests.test_payments` from `python/` | tested (19 tests) |
+| `php/` | `php tests/run.php` from `php/` (mount the repo root: it reads `../vectors.json`) | tested (56 checks, php:8.3) |
 
 Nothing here is published. Publishing (npm, pkg.go.dev, PyPI, Packagist), a licence and a git repository for this folder are decisions for RigePay.
