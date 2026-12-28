@@ -250,9 +250,10 @@ func (c *Client) Do(ctx context.Context, method, path string, req Request, out a
 			continue
 		}
 		retryable := resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504
-		if resp.StatusCode == http.StatusBadGateway && (readErr != nil || !json.Valid(raw)) {
+		if resp.StatusCode == http.StatusBadGateway && method != http.MethodGet && method != http.MethodHead && (readErr != nil || !json.Valid(raw)) {
 			// Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED, and we cannot tell whether this one does:
-			// fail closed instead of resending a request that may have reached the provider.
+			// fail closed instead of resending a request that may have reached the provider. Safe methods
+			// (GET, HEAD) move no money and keep retrying.
 			return nil, &Error{Status: resp.StatusCode, Message: "could not read the response body, so the payment outcome is unknown; check the payment status before sending again", Body: raw, BodyUnreadable: true}
 		}
 		if retryable && isPaymentStatusUnconfirmed(raw) {

@@ -125,6 +125,26 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(client.escrows.create({"reference": "r"})["id"], "e1")
         self.assertEqual(len(calls), 2)
 
+    def test_get_keeps_retrying_an_unreadable_502_but_not_the_unconfirmed_code(self):
+        for mk in (lambda: BrokenBody(b""), lambda: io.BytesIO(b"<html>")):
+            calls = []
+
+            def opener(req, timeout=None):
+                calls.append(req)
+                if len(calls) == 1:
+                    raise urllib.error.HTTPError(req.full_url, 502, "error", {}, mk())
+                return FakeResponse(200, {"data": {"id": "e1"}})
+
+            client = Client("t", opener=opener, sleep=lambda s: None)
+            self.assertEqual(client.escrows.get("e1")["id"], "e1")
+            self.assertEqual(len(calls), 2)
+        calls = []
+        client = Client("t", opener=scripted([(502, {"code": "PAYMENT_STATUS_UNCONFIRMED", "message": "m"}), (200, {"data": {}})], calls), sleep=lambda s: None)
+        with self.assertRaises(RigePayError) as ctx:
+            client.escrows.get("e1")
+        self.assertTrue(ctx.exception.is_payment_status_unconfirmed)
+        self.assertEqual(len(calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

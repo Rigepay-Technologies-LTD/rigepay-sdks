@@ -131,8 +131,8 @@ export class RigePay {
         text = ''
         if (res.status !== 502 && !RETRY_STATUSES.has(res.status)) throw err
       }
-      if (res.status === 502 && (readFailed || !isJson(text))) {
-        // Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED and we cannot tell whether this one does: fail closed.
+      if (res.status === 502 && method !== 'GET' && method !== 'HEAD' && (readFailed || !isJson(text))) {
+        // Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED and we cannot tell whether this one does: fail closed (GET and HEAD move no money and keep retrying).
         throw new RigePayError({ status: 502, message: 'RigePay response body could not be read, so the payment outcome is unknown; check the payment status before sending again', requestId: res.headers.get('x-request-id') || undefined, body: text || undefined, bodyUnreadable: true })
       }
       if (RETRY_STATUSES.has(res.status) && attempt < this.maxRetries && !isUnconfirmed(text)) {

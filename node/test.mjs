@@ -127,3 +127,16 @@ test('a 503 whose body cannot be read still retries', async () => {
   assert.equal((await client.escrows.create({ reference: 'r' })).id, 'e1')
   assert.equal(n, 2)
 })
+
+test('GET keeps retrying an unreadable or HTML 502, but never one carrying the unconfirmed code', async () => {
+  for (const mk of [() => brokenBody(502), () => new Response('<html>', { status: 502 })]) {
+    let n = 0
+    const client = new RigePay({ token: 't', maxRetries: 1, fetchImpl: async () => { n++; return n === 1 ? mk() : new Response(JSON.stringify({ data: { id: 'e1' } }), { status: 200 }) } })
+    assert.equal((await client.escrows.get('e1')).id, 'e1')
+    assert.equal(n, 2)
+  }
+  let n = 0
+  const client = new RigePay({ token: 't', maxRetries: 3, fetchImpl: async () => { n++; return new Response(JSON.stringify({ code: 'PAYMENT_STATUS_UNCONFIRMED', message: 'm' }), { status: 502 }) } })
+  await assert.rejects(client.escrows.get('e1'), (e) => e.isPaymentStatusUnconfirmed === true)
+  assert.equal(n, 1)
+})

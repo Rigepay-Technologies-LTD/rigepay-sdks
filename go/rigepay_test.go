@@ -191,3 +191,31 @@ func TestUnreadable502FailsClosedAndUnreadable503StillRetries(t *testing.T) {
 		t.Fatalf("a 503 with an unreadable body must still retry, got %d calls, %v", calls, err)
 	}
 }
+
+func TestGetKeepsRetryingAnUnreadable502ButNotTheUnconfirmedCode(t *testing.T) {
+	for name, mk := range map[string]func(*int32) *httptest.Server{
+		"truncated": func(c *int32) *httptest.Server { return truncatedServer(502, `{"code":"PAYMENT_STA`, c) },
+		"html":      func(c *int32) *httptest.Server { return unconfirmedServer(502, `<html>bad gateway</html>`, c) },
+	} {
+		var calls int32
+		srv := mk(&calls)
+		c := New("t")
+		c.BaseURL = srv.URL
+		c.MaxRetries = 1
+		_, err := c.Escrows.Get(context.Background(), "e1")
+		srv.Close()
+		if err == nil || calls != 2 {
+			t.Fatalf("GET with %s 502 must retry: %d calls, %v", name, calls, err)
+		}
+	}
+	var calls int32
+	srv := unconfirmedServer(502, `{"code":"PAYMENT_STATUS_UNCONFIRMED","message":"m"}`, &calls)
+	defer srv.Close()
+	c := New("t")
+	c.BaseURL = srv.URL
+	c.MaxRetries = 3
+	_, err := c.Escrows.Get(context.Background(), "e1")
+	if apiErr, ok := err.(*Error); !ok || !apiErr.IsPaymentStatusUnconfirmed() || calls != 1 {
+		t.Fatalf("GET with the unconfirmed code must not retry: %d calls, %v", calls, err)
+	}
+}

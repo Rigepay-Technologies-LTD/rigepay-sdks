@@ -157,7 +157,7 @@ class Client:
                 refreshed = True
                 self._invalidate_token(bearer)
                 continue
-            if status == 502 and (raw is None or not _is_json(raw)):
+            if status == 502 and method not in ("GET", "HEAD") and (raw is None or not _is_json(raw)):
                 # Only a 502 can carry PAYMENT_STATUS_UNCONFIRMED and we cannot tell whether this one does: fail closed.
                 raise RigePayError(502, None, "could not read the response body, so the payment outcome is unknown; check the payment status before sending again", None, body_unreadable=True)
             if raw is None:

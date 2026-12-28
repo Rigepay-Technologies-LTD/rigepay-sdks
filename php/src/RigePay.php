@@ -181,7 +181,7 @@ class Client
             try {
                 $res = $this->send($method, $url, $headers, $payload);
             } catch (\RuntimeException $e) {
-                if ($e->getCode() === 502) {
+                if ($e->getCode() === 502 && !in_array($method, ['GET', 'HEAD'], true)) {
                     // Headers said 502 but the body could not be read: fail closed, the outcome is unknown.
                     throw new RigePayException(502, null, 'could not read the response body, so the payment outcome is unknown; check the payment status before sending again', null, true);
                 }
@@ -200,7 +200,7 @@ class Client
                 }
                 continue;
             }
-            if ($res['status'] === 502 && !is_array(json_decode($res['body'], true))) {
+            if ($res['status'] === 502 && !in_array($method, ['GET', 'HEAD'], true) && !is_array(json_decode($res['body'], true))) {
                 throw new RigePayException(502, null, 'could not read the response body, so the payment outcome is unknown; check the payment status before sending again', null, true);
             }
             $unconfirmed = (json_decode($res['body'], true)['code'] ?? null) === RigePayException::PAYMENT_STATUS_UNCONFIRMED;
