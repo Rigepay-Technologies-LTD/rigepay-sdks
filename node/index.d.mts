@@ -165,7 +165,7 @@ export interface WhoAmI {
 }
 
 export type Channel = 'mpesa' | 'airtel' | 'tkash'
-export type Rail = 'mpesa_stk' | 'mpesa_c2b' | 'bank_transfer' | 'card' | 'mobile_money' | 'paybill' | 'till' | 'other'
+export type Rail = 'mpesa_stk' | 'mpesa_c2b' | 'bank_transfer' | 'card' | 'mobile_money' | 'paybill' | 'till' | 'internal' | 'other'
 export type DestinationType = 'PHONE_NUMBER' | 'POCHI' | 'BANK_ACCOUNT' | 'PAYBILL' | 'TILL_NUMBER'
 
 export interface StkPushInput extends WriteOptions {
